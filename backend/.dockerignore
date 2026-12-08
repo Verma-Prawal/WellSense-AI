@@ -1,0 +1,10 @@
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+tests
+evaluation
+app/model_artifacts
+requirements-dev.txt
+evaluate_model.py
+.git
