@@ -1,0 +1,23 @@
+# Python
+.venv/
+backend/.venv/
+backend/venv/
+__pycache__/
+*.pyc
+backend/app/model_artifacts/*.joblib
+
+# Node / frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vercel/
+
+# Env files
+.env
+.env.local
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local tooling (not part of the shipped project)
+.claude/
