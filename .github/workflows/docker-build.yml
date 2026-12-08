@@ -1,0 +1,96 @@
+name: Docker build & smoke test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build images
+        run: docker compose build
+
+      - name: Start services
+        run: docker compose up -d
+
+      - name: Wait for backend health check
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:8000/health; then
+              echo "Backend is healthy"
+              exit 0
+            fi
+            echo "Waiting for backend... ($i)"
+            sleep 2
+          done
+          echo "Backend did not become healthy in time"
+          exit 1
+
+      - name: Check backend /predict
+        run: |
+          curl -sf -X POST http://localhost:8000/predict \
+            -H "Content-Type: application/json" \
+            -d '{"symptoms": ["fever", "cough", "fatigue"]}'
+
+      - name: Check backend /metrics is real Prometheus output
+        run: curl -sf http://localhost:8000/metrics | grep -q "predict_requests_total"
+
+      - name: Check frontend is served
+        run: curl -sf http://localhost:5173/ | grep -qi "<!doctype html"
+
+      - name: Wait for Prometheus to be ready
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:9090/-/ready; then
+              echo "Prometheus is ready"
+              exit 0
+            fi
+            echo "Waiting for Prometheus... ($i)"
+            sleep 2
+          done
+          echo "Prometheus did not become ready in time"
+          exit 1
+
+      - name: Check Prometheus is scraping the backend
+        run: |
+          for i in $(seq 1 15); do
+            result=$(curl -sf "http://localhost:9090/api/v1/query?query=up%7Bjob%3D%22healthtrack-backend%22%7D")
+            if echo "$result" | grep -q '"value":\[.*,"1"\]'; then
+              echo "Prometheus is scraping the backend"
+              exit 0
+            fi
+            echo "Waiting for scrape target to be up... ($i)"
+            sleep 2
+          done
+          echo "Prometheus never reported the backend target as up"
+          exit 1
+
+      - name: Wait for Grafana to be ready
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:3000/api/health; then
+              echo "Grafana is healthy"
+              exit 0
+            fi
+            echo "Waiting for Grafana... ($i)"
+            sleep 2
+          done
+          echo "Grafana did not become healthy in time"
+          exit 1
+
+      - name: Check the dashboard was provisioned
+        run: |
+          curl -sf http://localhost:3000/api/dashboards/uid/healthtrack-ai | grep -q "WellSense AI"
+
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs
+
+      - name: Tear down
+        if: always()
+        run: docker compose down -v
